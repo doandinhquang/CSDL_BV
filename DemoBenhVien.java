@@ -1,15 +1,23 @@
-
 package com.mycompany.demobenhvien;
 
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Color;
+import java.awt.Component;
+import java.awt.Cursor;
+import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.GradientPaint;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.GridLayout;
 import java.awt.Insets;
+import java.awt.RenderingHints;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -30,6 +38,8 @@ import java.util.Map;
 import java.util.Vector;
 import java.util.regex.Pattern;
 import javax.swing.BorderFactory;
+import javax.swing.Box;
+import javax.swing.BoxLayout;
 import javax.swing.ButtonGroup;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
@@ -46,19 +56,23 @@ import javax.swing.JTextField;
 import javax.swing.JToggleButton;
 import javax.swing.ListSelectionModel;
 import javax.swing.RowFilter;
+import javax.swing.ScrollPaneConstants;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
+import javax.swing.border.Border;
+import javax.swing.border.TitledBorder;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.plaf.FontUIResource;
 import javax.swing.table.DefaultTableModel;
+import javax.swing.table.TableCellRenderer;
 import javax.swing.table.TableModel;
 import javax.swing.table.TableRowSorter;
 import org.postgresql.util.PSQLException;
 
 /**
- * DEMO QUAN LY BENH VIEN - kiem thu rang buoc / trigger / phan quyen cua CSDL quanlybenhvien.
+ * DEMO QUAN LY BENH VIEN - kiem thu rang buoc / trigger / phan quyen CSDL quanlybenhvien.
  *
  * Dang nhap bang bang TAI_KHOAN (qua ham sp_DangNhap), vi du: admin / bs_quan / bs_ha (mat khau 123456).
  *  - Buoc 1: ket noi bang role login_dangnhap (chi duoc goi sp_DangNhap).
@@ -67,8 +81,30 @@ import org.postgresql.util.PSQLException;
  */
 public class DemoBenhVien extends JFrame {
 
-    private static final String PASS_ADMIN = "Admin@2026#BV";
-    private static final String PASS_BACSI = "BacSi@2026#BV";
+    // ============ THEME ============
+    private static final Color C_PRIMARY       = new Color(25, 118, 210);
+    private static final Color C_PRIMARY_DARK  = new Color(13, 71, 161);
+    private static final Color C_PRIMARY_LIGHT = new Color(227, 242, 253);
+    private static final Color C_SIDEBAR       = new Color(30, 34, 42);
+    private static final Color C_SIDEBAR_HOVER = new Color(52, 58, 70);
+    private static final Color C_FOOTER        = new Color(22, 26, 33);
+    private static final Color C_BG            = new Color(245, 247, 250);
+    private static final Color C_BORDER        = new Color(222, 226, 230);
+    private static final Color C_TEXT          = new Color(33, 37, 41);
+    private static final Color C_TEXT_MUTED    = new Color(108, 117, 125);
+    private static final Color C_TEXT_LIGHT    = new Color(200, 200, 200);
+    private static final Color C_ZEBRA         = new Color(248, 250, 252);
+
+    private static final Font F_BASE    = new Font("Segoe UI", Font.PLAIN, 13);
+    private static final Font F_BOLD    = new Font("Segoe UI", Font.BOLD, 13);
+    private static final Font F_SMALL   = new Font("Segoe UI", Font.PLAIN, 12);
+    private static final Font F_TITLE   = new Font("Segoe UI", Font.BOLD, 22);
+    private static final Font F_SECTION = new Font("Segoe UI", Font.BOLD, 17);
+    private static final Font F_BRAND   = new Font("Segoe UI", Font.BOLD, 18);
+
+    // ============ MAT KHAU (khong doi) ============
+    private static final String PASS_ADMIN    = "Admin@2026#BV";
+    private static final String PASS_BACSI    = "BacSi@2026#BV";
     private static final String PASS_DANGNHAP = "DangNhap@2026#BV";
 
     /** Mot lua chon trong combobox: id + nhan hien thi. */
@@ -82,36 +118,38 @@ public class DemoBenhVien extends JFrame {
     /** Mot thao tac CSDL; tra ve thong bao thanh cong, hoac null neu khong can thong bao (vd: bam Huy). */
     interface HanhDong { String chay() throws Exception; }
 
-    // ---- trang thai dang nhap ----
+    // ============ TRANG THAI DANG NHAP ============
     private Connection conn;
     private String url;
     private String tenDangNhap, vaiTro, hoTen, chucVu;
     private Integer maBS, maKhoa;
 
-    // ---- khung giao dien ----
+    // ============ KHUNG GIAO DIEN ============
     private final CardLayout goc = new CardLayout();
     private final JPanel gocPanel = new JPanel(goc);
     private final CardLayout cards = new CardLayout();
     private final JPanel content = new JPanel(cards);
-    private final JPanel thanhMenu = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 6));
+    private final JPanel thanhMenu = new JPanel();
     private final JLabel nhanNguoiDung = new JLabel();
     private ButtonGroup nhomMuc = new ButtonGroup();
     private JToggleButton nutDau;
     private final Map<String, Runnable> cacNap = new HashMap<>();
     private String hienTai = "";
 
-    // ---- man hinh dang nhap ----
-    private final JTextField txtUser = new JTextField("admin", 14);
+    // ============ MAN HINH DANG NHAP ============
+    private final JTextField    txtUser = new JTextField("admin", 14);
     private final JPasswordField txtPass = new JPasswordField(14);
-    private final JTextField txtHost = new JTextField("localhost", 14);
-    private final JTextField txtPort = new JTextField("5432", 14);
-    private final JTextField txtDb = new JTextField("quanlybenhvien", 14);
+    private final JTextField    txtHost = new JTextField("localhost", 14);
+    private final JTextField    txtPort = new JTextField("5432", 14);
+    private final JTextField    txtDb   = new JTextField("quanlybenhvien", 14);
 
     public DemoBenhVien() {
         super("Quản lý bệnh viện - Demo");
         setDefaultCloseOperation(EXIT_ON_CLOSE);
-        setSize(1150, 700);
+        setSize(1180, 720);
+        setMinimumSize(new Dimension(1000, 600));
         setLocationRelativeTo(null);
+        content.setBackground(C_BG);
         gocPanel.add(taoManDangNhap(), "login");
         gocPanel.add(taoKhungChinh(), "main");
         setContentPane(gocPanel);
@@ -123,49 +161,81 @@ public class DemoBenhVien extends JFrame {
        ============================================================ */
 
     private JPanel taoManDangNhap() {
-        JPanel p = new JPanel(new GridBagLayout());
-        JPanel khung = new JPanel(new GridBagLayout());
-        khung.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(Color.LIGHT_GRAY),
-                BorderFactory.createEmptyBorder(24, 36, 24, 36)));
+        JPanel bg = new JPanel(new GridBagLayout()) {
+            @Override protected void paintComponent(Graphics g) {
+                super.paintComponent(g);
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+                GradientPaint gp = new GradientPaint(0, 0, new Color(15, 32, 67),
+                        getWidth(), getHeight(), new Color(35, 82, 150));
+                g2.setPaint(gp);
+                g2.fillRect(0, 0, getWidth(), getHeight());
+                g2.dispose();
+            }
+        };
+
+        JPanel card = new JPanel(new GridBagLayout());
+        card.setBackground(Color.WHITE);
+        card.setBorder(BorderFactory.createEmptyBorder(32, 44, 32, 44));
 
         GridBagConstraints c = new GridBagConstraints();
-        c.insets = new Insets(5, 5, 5, 5);
+        c.insets = new Insets(6, 6, 6, 6);
         c.fill = GridBagConstraints.HORIZONTAL;
         c.gridx = 0; c.gridy = 0; c.gridwidth = 2;
 
-        JLabel t = new JLabel("QUẢN LÝ BỆNH VIỆN", SwingConstants.CENTER);
-        t.setFont(t.getFont().deriveFont(Font.BOLD, 24f));
-        t.setForeground(new Color(0, 90, 160));
-        khung.add(t, c);
+        JLabel t = new JLabel("QUẢN LÝ BỆNH VIỆN");
+        t.setFont(F_TITLE);
+        t.setForeground(C_PRIMARY_DARK);
+        t.setHorizontalAlignment(SwingConstants.CENTER);
+        card.add(t, c);
+
         c.gridy++;
-        khung.add(new JLabel("Đăng nhập hệ thống", SwingConstants.CENTER), c);
+        JLabel sub = new JLabel("Đăng nhập hệ thống");
+        sub.setFont(F_BASE);
+        sub.setForeground(C_TEXT_MUTED);
+        sub.setHorizontalAlignment(SwingConstants.CENTER);
+        card.add(sub, c);
 
-        themDong(khung, c, "Tên đăng nhập:", txtUser);
-        themDong(khung, c, "Mật khẩu:", txtPass);
-        themDong(khung, c, "Máy chủ (host):", txtHost);
-        themDong(khung, c, "Cổng (port):", txtPort);
-        themDong(khung, c, "Database:", txtDb);
+        c.gridy++; c.insets = new Insets(18, 0, 4, 0);
+        card.add(Box.createVerticalStrut(10), c);
 
-        JButton nut = new JButton("Đăng nhập");
+        c.insets = new Insets(6, 6, 6, 6);
+        themDong(card, c, "Tên đăng nhập:", txtUser);
+        themDong(card, c, "Mật khẩu:", txtPass);
+        themDong(card, c, "Máy chủ (host):", txtHost);
+        themDong(card, c, "Cổng (port):", txtPort);
+        themDong(card, c, "Database:", txtDb);
+
         c.gridx = 0; c.gridy++; c.gridwidth = 2;
-        khung.add(nut, c);
+        c.insets = new Insets(18, 6, 6, 6);
+        JButton nut = primaryButton("Đăng nhập");
+        nut.setFont(new Font("Segoe UI", Font.BOLD, 14));
+        nut.setPreferredSize(new Dimension(0, 42));
+        card.add(nut, c);
 
-        JLabel goiY = new JLabel("<html><small>Tài khoản mẫu (mật khẩu 123456):<br>"
-                + "admin = Admin<br>bs_quan = Trưởng khoa Nội<br>bs_ha = Bác sĩ điều trị khoa Nội</small></html>");
         c.gridy++;
-        khung.add(goiY, c);
+        c.insets = new Insets(14, 6, 0, 6);
+        JLabel goiY = new JLabel("<html><div style='text-align:center;color:#6c757d;font-size:11px;'>"
+                + "<b>Tài khoản mẫu</b> (mật khẩu: 123456)<br>"
+                + "admin = Admin<br>bs_quan = Trưởng khoa Nội<br>bs_ha = Bác sĩ điều trị khoa Nội"
+                + "</div></html>");
+        goiY.setHorizontalAlignment(SwingConstants.CENTER);
+        card.add(goiY, c);
 
         nut.addActionListener(e -> dangNhap());
         txtPass.addActionListener(e -> dangNhap());
-        p.add(khung);
-        return p;
+
+        bg.add(card);
+        return bg;
     }
 
     private void themDong(JPanel p, GridBagConstraints c, String nhan, JComponent o) {
         c.gridy++;
         c.gridx = 0; c.gridwidth = 1; c.weightx = 0;
-        p.add(new JLabel(nhan), c);
+        JLabel l = new JLabel(nhan);
+        l.setFont(F_BASE);
+        l.setForeground(C_TEXT);
+        p.add(l, c);
         c.gridx = 1; c.weightx = 1;
         p.add(o, c);
     }
@@ -188,7 +258,8 @@ public class DemoBenhVien extends JFrame {
                 ps.setString(2, bam(pass));
                 try (ResultSet rs = ps.executeQuery()) {
                     if (!rs.next()) {
-                        JOptionPane.showMessageDialog(this, "Sai tên đăng nhập hoặc mật khẩu\n(hoặc tài khoản đã bị khóa).",
+                        JOptionPane.showMessageDialog(this,
+                                "Sai tên đăng nhập hoặc mật khẩu\n(hoặc tài khoản đã bị khóa).",
                                 "Đăng nhập thất bại", JOptionPane.ERROR_MESSAGE);
                         return;
                     }
@@ -232,24 +303,65 @@ public class DemoBenhVien extends JFrame {
     }
 
     /* ============================================================
-       KHUNG CHINH + THANH MENU THEO VAI TRO
+       KHUNG CHINH (sidebar + noi dung)
        ============================================================ */
 
     private JPanel taoKhungChinh() {
         JPanel main = new JPanel(new BorderLayout());
-        JPanel top = new JPanel(new BorderLayout());
-        top.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, Color.LIGHT_GRAY));
-        top.add(thanhMenu, BorderLayout.CENTER);
 
-        JPanel phai = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 6));
+        // -------- SIDEBAR --------
+        JPanel sidebar = new JPanel(new BorderLayout());
+        sidebar.setBackground(C_SIDEBAR);
+        sidebar.setPreferredSize(new Dimension(240, 0));
+
+        JPanel brandPanel = new JPanel(new BorderLayout());
+        brandPanel.setBackground(C_PRIMARY_DARK);
+        brandPanel.setBorder(BorderFactory.createEmptyBorder(18, 20, 18, 20));
+        JLabel brand = new JLabel("BỆNH VIỆN");
+        brand.setFont(F_BRAND);
+        brand.setForeground(Color.WHITE);
+        brandPanel.add(brand, BorderLayout.CENTER);
+        sidebar.add(brandPanel, BorderLayout.NORTH);
+
+        thanhMenu.setLayout(new BoxLayout(thanhMenu, BoxLayout.Y_AXIS));
+        thanhMenu.setBackground(C_SIDEBAR);
+        JScrollPane menuScroll = new JScrollPane(thanhMenu);
+        menuScroll.setBorder(BorderFactory.createEmptyBorder());
+        menuScroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        menuScroll.getViewport().setBackground(C_SIDEBAR);
+        menuScroll.getVerticalScrollBar().setUnitIncrement(16);
+        sidebar.add(menuScroll, BorderLayout.CENTER);
+
+        JPanel footer = new JPanel();
+        footer.setLayout(new BoxLayout(footer, BoxLayout.Y_AXIS));
+        footer.setBackground(C_FOOTER);
+        footer.setBorder(BorderFactory.createEmptyBorder(14, 16, 14, 16));
+
+        nhanNguoiDung.setForeground(C_TEXT_LIGHT);
+        nhanNguoiDung.setFont(F_SMALL);
+        nhanNguoiDung.setAlignmentX(Component.LEFT_ALIGNMENT);
+        footer.add(nhanNguoiDung);
+        footer.add(Box.createVerticalStrut(10));
+
         JButton dx = new JButton("Đăng xuất");
+        dx.setFont(F_BOLD);
+        dx.setForeground(Color.WHITE);
+        dx.setBackground(new Color(60, 66, 78));
+        dx.setBorderPainted(false);
+        dx.setFocusPainted(false);
+        dx.setOpaque(true);
+        dx.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        dx.setMaximumSize(new Dimension(Integer.MAX_VALUE, 36));
+        dx.setAlignmentX(Component.LEFT_ALIGNMENT);
         dx.addActionListener(e -> dangXuat());
-        nhanNguoiDung.setForeground(new Color(0, 90, 160));
-        phai.add(nhanNguoiDung);
-        phai.add(dx);
-        top.add(phai, BorderLayout.EAST);
+        dx.addMouseListener(new MouseAdapter() {
+            @Override public void mouseEntered(MouseEvent e) { dx.setBackground(new Color(220, 53, 69)); }
+            @Override public void mouseExited (MouseEvent e) { dx.setBackground(new Color(60, 66, 78)); }
+        });
+        footer.add(dx);
+        sidebar.add(footer, BorderLayout.SOUTH);
 
-        main.add(top, BorderLayout.NORTH);
+        main.add(sidebar, BorderLayout.WEST);
         main.add(content, BorderLayout.CENTER);
         return main;
     }
@@ -258,6 +370,7 @@ public class DemoBenhVien extends JFrame {
         content.add(p, ma);
         if (nap != null) cacNap.put(ma, nap);
         JToggleButton b = new JToggleButton(ten);
+        styleNavButton(b);
         nhomMuc.add(b);
         thanhMenu.add(b);
         b.addActionListener(e -> hien(ma));
@@ -280,12 +393,12 @@ public class DemoBenhVien extends JFrame {
 
         boolean admin = "Admin".equals(vaiTro);
         if (admin) {
-            nhanNguoiDung.setText("Tài khoản: " + tenDangNhap + "  |  Vai trò: Admin");
+            nhanNguoiDung.setText("<html>Tài khoản: <b>" + tenDangNhap + "</b><br>Vai trò: Admin</html>");
 
             TrangDanhSach bn = new TrangDanhSach("Quản lý bệnh nhân", SQL_DS_BENH_NHAN);
             bn.themNut("Thêm", () -> thucHien(() -> formBenhNhan(bn, false)));
-            bn.themNut("Sửa", () -> thucHien(() -> formBenhNhan(bn, true)));
-            bn.themNut("Xóa", () -> thucHien(() -> xoaBenhNhan(bn)));
+            bn.themNut("Sửa",  () -> thucHien(() -> formBenhNhan(bn, true)));
+            bn.themNut("Xóa",  () -> thucHien(() -> xoaBenhNhan(bn)));
             themMuc("Bệnh nhân", "bn", bn, bn::napLai);
 
             TrangDanhSach nv = new TrangDanhSach("Nhập viện / xuất viện",
@@ -305,7 +418,7 @@ public class DemoBenhVien extends JFrame {
             themMuc("Danh mục", "dm", manHinhDanhMuc(), cacNap.get("dm"));
             themMuc("Báo cáo", "bc", manHinhBaoCao(null), null);
         } else {
-            nhanNguoiDung.setText("Bác sĩ: " + hoTen + "  |  " + chucVu);
+            nhanNguoiDung.setText("<html>Bác sĩ: <b>" + hoTen + "</b><br>" + chucVu + "</html>");
 
             TrangDanhSach bn = new TrangDanhSach("Bệnh nhân khoa tôi",
                     "SELECT * FROM fn_BenhNhanTheoKhoa(?) ORDER BY MaNhapVien DESC", maKhoa);
@@ -328,7 +441,81 @@ public class DemoBenhVien extends JFrame {
     }
 
     /* ============================================================
-       TIEN ICH CHUNG
+       TIEN ICH GIAO DIEN
+       ============================================================ */
+
+    private void styleNavButton(JToggleButton b) {
+        b.setFocusPainted(false);
+        b.setBorderPainted(false);
+        b.setContentAreaFilled(true);
+        b.setOpaque(true);
+        b.setFont(F_BASE);
+        b.setForeground(C_TEXT_LIGHT);
+        b.setBackground(C_SIDEBAR);
+        b.setHorizontalAlignment(SwingConstants.LEFT);
+        b.setBorder(BorderFactory.createEmptyBorder(12, 20, 12, 20));
+        b.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
+        b.setPreferredSize(new Dimension(240, 44));
+        b.setAlignmentX(Component.LEFT_ALIGNMENT);
+        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+
+        b.addItemListener(e -> {
+            boolean sel = b.isSelected();
+            b.setBackground(sel ? C_PRIMARY : C_SIDEBAR);
+            b.setForeground(sel ? Color.WHITE : C_TEXT_LIGHT);
+            b.setFont(sel ? F_BOLD : F_BASE);
+            b.setBorder(BorderFactory.createCompoundBorder(
+                    sel ? BorderFactory.createMatteBorder(0, 4, 0, 0, new Color(255, 255, 255, 100))
+                        : BorderFactory.createEmptyBorder(),
+                    BorderFactory.createEmptyBorder(12, sel ? 16 : 20, 12, 20)));
+        });
+        b.addMouseListener(new MouseAdapter() {
+            @Override public void mouseEntered(MouseEvent e) {
+                if (!b.isSelected()) b.setBackground(C_SIDEBAR_HOVER);
+            }
+            @Override public void mouseExited(MouseEvent e) {
+                if (!b.isSelected()) b.setBackground(C_SIDEBAR);
+            }
+        });
+    }
+
+    private JButton primaryButton(String text) {
+        JButton b = new JButton(text);
+        b.setFont(F_BOLD);
+        b.setForeground(Color.WHITE);
+        b.setBackground(C_PRIMARY);
+        b.setFocusPainted(false);
+        b.setBorderPainted(false);
+        b.setOpaque(true);
+        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        b.setBorder(BorderFactory.createEmptyBorder(8, 16, 8, 16));
+        b.addMouseListener(new MouseAdapter() {
+            @Override public void mouseEntered(MouseEvent e) { if (b.isEnabled()) b.setBackground(C_PRIMARY_DARK); }
+            @Override public void mouseExited (MouseEvent e) { b.setBackground(C_PRIMARY); }
+        });
+        return b;
+    }
+
+    private JButton secondaryButton(String text) {
+        JButton b = new JButton(text);
+        b.setFont(F_BOLD);
+        b.setForeground(C_TEXT);
+        b.setBackground(Color.WHITE);
+        b.setFocusPainted(false);
+        b.setOpaque(true);
+        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        b.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(C_BORDER),
+                BorderFactory.createEmptyBorder(7, 14, 7, 14)));
+        b.addMouseListener(new MouseAdapter() {
+            @Override public void mouseEntered(MouseEvent e) { b.setBackground(new Color(240, 242, 245)); }
+            @Override public void mouseExited (MouseEvent e) { b.setBackground(Color.WHITE); }
+        });
+        return b;
+    }
+
+    /* ============================================================
+       TIEN ICH CHUNG (logic khong doi)
        ============================================================ */
 
     /** Chay 1 thao tac: hien THANH CONG hoac LOI (do rang buoc / trigger / phan quyen chan). */
@@ -392,11 +579,31 @@ public class DemoBenhVien extends JFrame {
     }
 
     private JTable taoBang() {
-        JTable t = new JTable();
+        JTable t = new JTable() {
+            @Override public Component prepareRenderer(TableCellRenderer r, int row, int col) {
+                Component comp = super.prepareRenderer(r, row, col);
+                if (!isRowSelected(row)) {
+                    comp.setBackground(row % 2 == 0 ? Color.WHITE : C_ZEBRA);
+                } else {
+                    comp.setBackground(C_PRIMARY_LIGHT);
+                }
+                return comp;
+            }
+        };
         t.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
-        t.setRowHeight(24);
+        t.setRowHeight(28);
         t.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        t.setFont(F_BASE);
+        t.setForeground(C_TEXT);
+        t.setShowGrid(true);
+        t.setGridColor(new Color(230, 234, 238));
+        t.setIntercellSpacing(new Dimension(1, 1));
+        t.setFillsViewportHeight(true);
         t.getTableHeader().setReorderingAllowed(false);
+        t.getTableHeader().setFont(F_BOLD);
+        t.getTableHeader().setBackground(new Color(240, 242, 245));
+        t.getTableHeader().setForeground(C_TEXT);
+        t.getTableHeader().setPreferredSize(new Dimension(0, 32));
         return t;
     }
 
@@ -522,12 +729,21 @@ public class DemoBenhVien extends JFrame {
         return d;
     }
 
-    /** Hop thoai nhap lieu don gian: tra ve true neu bam OK. */
+    /** Hop thoai nhap lieu co gian: tra ve true neu bam OK. */
     private boolean hoi(String tieuDe, String[] nhan, JComponent[] o) {
-        JPanel p = new JPanel(new GridLayout(0, 2, 8, 8));
+        JPanel p = new JPanel(new GridBagLayout());
+        p.setBackground(Color.WHITE);
+        p.setBorder(BorderFactory.createEmptyBorder(10, 6, 10, 6));
+        GridBagConstraints c = new GridBagConstraints();
+        c.insets = new Insets(8, 8, 8, 8);
+        c.fill = GridBagConstraints.HORIZONTAL;
         for (int i = 0; i < nhan.length; i++) {
-            p.add(new JLabel(nhan[i]));
-            p.add(o[i]);
+            c.gridx = 0; c.gridy = i; c.weightx = 0;
+            JLabel l = new JLabel(nhan[i]);
+            l.setFont(F_BASE);
+            p.add(l, c);
+            c.gridx = 1; c.weightx = 1;
+            p.add(o[i], c);
         }
         return JOptionPane.showConfirmDialog(this, p, tieuDe,
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) == JOptionPane.OK_OPTION;
@@ -535,7 +751,13 @@ public class DemoBenhVien extends JFrame {
 
     private JScrollPane boc(String tieuDe, JTable t) {
         JScrollPane sp = new JScrollPane(t);
-        sp.setBorder(BorderFactory.createTitledBorder(tieuDe));
+        sp.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createTitledBorder(
+                        BorderFactory.createLineBorder(C_BORDER),
+                        tieuDe, TitledBorder.LEFT, TitledBorder.TOP,
+                        F_BOLD, C_TEXT),
+                BorderFactory.createEmptyBorder(4, 4, 4, 4)));
+        sp.getViewport().setBackground(Color.WHITE);
         return sp;
     }
 
@@ -551,29 +773,42 @@ public class DemoBenhVien extends JFrame {
         private final Object[] tham;
 
         TrangDanhSach(String tieuDe, String sql, Object... tham) {
-            super(new BorderLayout());
+            super(new BorderLayout(0, 8));
+            setBackground(C_BG);
+            setBorder(BorderFactory.createEmptyBorder(16, 16, 16, 16));
             this.sql = sql;
             this.tham = tham;
 
             JLabel tt = new JLabel(tieuDe);
-            tt.setFont(tt.getFont().deriveFont(Font.BOLD, 17f));
-            tt.setBorder(BorderFactory.createEmptyBorder(8, 10, 0, 0));
+            tt.setFont(F_SECTION);
+            tt.setForeground(C_TEXT);
+            tt.setBorder(BorderFactory.createEmptyBorder(0, 4, 6, 0));
 
-            hang.add(new JLabel("Tìm:"));
+            hang.setBackground(C_BG);
+            JLabel lTim = new JLabel("Tìm:");
+            lTim.setFont(F_BASE);
+            hang.add(lTim);
+            tim.setPreferredSize(new Dimension(220, 32));
             hang.add(tim);
-            JButton lm = new JButton("Làm mới");
+            JButton lm = secondaryButton("Làm mới");
             lm.addActionListener(e -> napLai());
             hang.add(lm);
 
             JPanel tren = new JPanel(new BorderLayout());
+            tren.setBackground(C_BG);
             tren.add(tt, BorderLayout.NORTH);
             tren.add(hang, BorderLayout.CENTER);
+
             add(tren, BorderLayout.NORTH);
-            add(new JScrollPane(bang), BorderLayout.CENTER);
+
+            JScrollPane sp = new JScrollPane(bang);
+            sp.setBorder(BorderFactory.createLineBorder(C_BORDER));
+            sp.getViewport().setBackground(Color.WHITE);
+            add(sp, BorderLayout.CENTER);
 
             tim.getDocument().addDocumentListener(new DocumentListener() {
-                @Override public void insertUpdate(DocumentEvent e) { loc(); }
-                @Override public void removeUpdate(DocumentEvent e) { loc(); }
+                @Override public void insertUpdate(DocumentEvent e)  { loc(); }
+                @Override public void removeUpdate(DocumentEvent e)  { loc(); }
                 @Override public void changedUpdate(DocumentEvent e) { loc(); }
             });
         }
@@ -581,7 +816,7 @@ public class DemoBenhVien extends JFrame {
         void datSql(String s) { this.sql = s; }
 
         void themNut(String ten, Runnable r) {
-            JButton b = new JButton(ten);
+            JButton b = primaryButton(ten);
             b.addActionListener(e -> r.run());
             hang.add(b);
         }
@@ -620,16 +855,16 @@ public class DemoBenhVien extends JFrame {
     }
 
     /* ============================================================
-       ADMIN: BENH NHAN
+       ADMIN: BENH NHAN (logic khong doi)
        ============================================================ */
 
     private String formBenhNhan(TrangDanhSach tr, boolean sua) throws SQLException {
-        JTextField hoTenF = new JTextField(20);
+        JTextField hoTenF   = new JTextField(20);
         JTextField ngaySinh = new JTextField("1990-01-01");
         JComboBox<String> gt = new JComboBox<>(new String[]{"Nam", "Nữ", "Khác"});
-        JTextField diaChi = new JTextField();
-        JTextField sdt = new JTextField();
-        JTextField bhyt = new JTextField();
+        JTextField diaChi   = new JTextField();
+        JTextField sdt      = new JTextField();
+        JTextField bhyt     = new JTextField();
         int ma = 0;
         if (sua) {
             ma = soNguyen(tr.giaTri("MaBN"));
@@ -641,8 +876,8 @@ public class DemoBenhVien extends JFrame {
             bhyt.setText(chuoi(tr.giaTri("MaTheBHYT")));
         }
         boolean ok = hoi(sua ? "Sửa bệnh nhân" : "Thêm bệnh nhân",
-                new String[]{"Họ tên:", "Ngày sinh (yyyy-MM-dd):", "Giới tính:", "Địa chỉ:", "Số điện thoại:",
-                    "Mã thẻ BHYT (1xxx=100%, 2xxx=80%):"},
+                new String[]{"Họ tên:", "Ngày sinh (yyyy-MM-dd):", "Giới tính:", "Địa chỉ:",
+                        "Số điện thoại:", "Mã thẻ BHYT (1xxx=100%, 2xxx=80%):"},
                 new JComponent[]{hoTenF, ngaySinh, gt, diaChi, sdt, bhyt});
         if (!ok) return null;
 
@@ -739,7 +974,7 @@ public class DemoBenhVien extends JFrame {
     }
 
     /* ============================================================
-       ADMIN: HOA DON (danh sach + chi tiet) / THUOC / DANH MUC
+       ADMIN: HOA DON / THUOC / DANH MUC
        ============================================================ */
 
     private JComponent manHinhHoaDon() {
@@ -767,8 +1002,12 @@ public class DemoBenhVien extends JFrame {
             return "Đã ghi nhận thanh toán hóa đơn " + hd + ".";
         }));
 
-        JSplitPane sp = new JSplitPane(JSplitPane.VERTICAL_SPLIT, tr, boc("Chi tiết hóa đơn đang chọn", ct));
+        JSplitPane sp = new JSplitPane(JSplitPane.VERTICAL_SPLIT, tr,
+                boc("Chi tiết hóa đơn đang chọn", ct));
         sp.setResizeWeight(0.65);
+        sp.setBorder(null);
+        sp.setDividerSize(8);
+        sp.setBackground(C_BG);
         cacNap.put("hd", tr::napLai);
         return sp;
     }
@@ -807,18 +1046,19 @@ public class DemoBenhVien extends JFrame {
 
     private JComponent manHinhDanhMuc() {
         final String[][] ds = {
-            {"Khoa", "SELECT * FROM KHOA ORDER BY MaKhoa"},
-            {"Bác sĩ", "SELECT * FROM BAC_SI ORDER BY MaBS"},
-            {"Phòng", "SELECT * FROM PHONG ORDER BY MaPhong"},
-            {"Giường", "SELECT * FROM GIUONG ORDER BY MaGiuong"},
-            {"Dịch vụ", "SELECT * FROM DICH_VU ORDER BY MaDV"},
-            {"Tài khoản", "SELECT MaTK, TenDangNhap, VaiTro, MaBS, HoatDong FROM TAI_KHOAN ORDER BY MaTK"}
+            {"Khoa",     "SELECT * FROM KHOA ORDER BY MaKhoa"},
+            {"Bác sĩ",   "SELECT * FROM BAC_SI ORDER BY MaBS"},
+            {"Phòng",    "SELECT * FROM PHONG ORDER BY MaPhong"},
+            {"Giường",   "SELECT * FROM GIUONG ORDER BY MaGiuong"},
+            {"Dịch vụ",  "SELECT * FROM DICH_VU ORDER BY MaDV"},
+            {"Tài khoản","SELECT MaTK, TenDangNhap, VaiTro, MaBS, HoatDong FROM TAI_KHOAN ORDER BY MaTK"}
         };
         String[] ten = new String[ds.length];
         for (int i = 0; i < ds.length; i++) ten[i] = ds[i][0];
 
         TrangDanhSach tr = new TrangDanhSach("Danh mục", ds[0][1]);
         JComboBox<String> chon = new JComboBox<>(ten);
+        chon.setPreferredSize(new Dimension(180, 32));
         chon.addActionListener(e -> {
             tr.datSql(ds[chon.getSelectedIndex()][1]);
             tr.napLai();
@@ -861,14 +1101,20 @@ public class DemoBenhVien extends JFrame {
 
         tr.themNut("Tạo phiếu khám", () -> thucHien(this::formTaoPhieu));
         tr.themNut("Sửa chẩn đoán", () -> thucHien(() -> formSuaChanDoan(tr)));
-        tr.themNut("Kê đơn thuốc", () -> thucHien(() -> formKeDon(tr)));
+        tr.themNut("Kê đơn thuốc",  () -> thucHien(() -> formKeDon(tr)));
         tr.themNut("Chỉ định dịch vụ", () -> thucHien(() -> formDichVu(tr)));
 
         JPanel duoi = new JPanel(new GridLayout(1, 2, 8, 0));
+        duoi.setBackground(C_BG);
+        duoi.setBorder(BorderFactory.createEmptyBorder(8, 0, 0, 0));
         duoi.add(boc("Đơn thuốc của phiếu đang chọn", dt));
         duoi.add(boc("Dịch vụ đã chỉ định", dv));
+
         JSplitPane sp = new JSplitPane(JSplitPane.VERTICAL_SPLIT, tr, duoi);
         sp.setResizeWeight(0.55);
+        sp.setBorder(null);
+        sp.setDividerSize(8);
+        sp.setBackground(C_BG);
         cacNap.put("pk", tr::napLai);
         return sp;
     }
@@ -946,29 +1192,30 @@ public class DemoBenhVien extends JFrame {
        ============================================================ */
 
     private JComponent manHinhBaoCao(Integer khoaLoc) {
-        JTextField tu = new JTextField("2000-01-01", 9);
-        JTextField den = new JTextField(java.time.LocalDate.now().toString(), 9);
+        JTextField tu  = new JTextField("2000-01-01", 10);
+        JTextField den = new JTextField(java.time.LocalDate.now().toString(), 10);
         JTable bang = taoBang();
 
-        JPanel tren = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 6));
+        JPanel tren = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 8));
+        tren.setBackground(C_BG);
         tren.add(new JLabel("Từ ngày:"));
         tren.add(tu);
         tren.add(new JLabel("Đến ngày:"));
         tren.add(den);
 
-        JButton b1 = new JButton("Doanh thu theo khoa");
+        JButton b1 = secondaryButton("Doanh thu theo khoa");
         b1.addActionListener(e -> thucHien(() -> {
             nap(bang, "SELECT * FROM sp_BaoCaoDoanhThuTheoKhoa(?,?,CAST(? AS INT))",
                     ngayBatBuoc(tu, "Từ ngày"), ngayBatBuoc(den, "Đến ngày"), khoaLoc);
             return null;
         }));
-        JButton b2 = new JButton("Doanh thu theo dịch vụ");
+        JButton b2 = secondaryButton("Doanh thu theo dịch vụ");
         b2.addActionListener(e -> thucHien(() -> {
             nap(bang, "SELECT * FROM sp_BaoCaoDoanhThuTheoDichVu(?,?,CAST(? AS INT))",
                     ngayBatBuoc(tu, "Từ ngày"), ngayBatBuoc(den, "Đến ngày"), khoaLoc);
             return null;
         }));
-        JButton b3 = new JButton("Bệnh nhân đang điều trị");
+        JButton b3 = secondaryButton("Bệnh nhân đang điều trị");
         b3.addActionListener(e -> thucHien(() -> {
             if (khoaLoc == null) {
                 nap(bang, "SELECT * FROM vw_BenhNhanDangDieuTriTheoKhoa ORDER BY MaKhoa");
@@ -982,22 +1229,29 @@ public class DemoBenhVien extends JFrame {
         tren.add(b3);
 
         JLabel tt = new JLabel(khoaLoc == null ? "Báo cáo toàn viện" : "Báo cáo khoa của tôi");
-        tt.setFont(tt.getFont().deriveFont(Font.BOLD, 17f));
-        tt.setBorder(BorderFactory.createEmptyBorder(8, 10, 0, 0));
+        tt.setFont(F_SECTION);
+        tt.setForeground(C_TEXT);
+        tt.setBorder(BorderFactory.createEmptyBorder(0, 4, 4, 0));
 
         JPanel dau = new JPanel(new BorderLayout());
+        dau.setBackground(C_BG);
         dau.add(tt, BorderLayout.NORTH);
         dau.add(tren, BorderLayout.CENTER);
 
+        JScrollPane sp = new JScrollPane(bang);
+        sp.setBorder(BorderFactory.createLineBorder(C_BORDER));
+        sp.getViewport().setBackground(Color.WHITE);
+
         JPanel p = new JPanel(new BorderLayout());
+        p.setBackground(C_BG);
+        p.setBorder(BorderFactory.createEmptyBorder(16, 16, 16, 16));
         p.add(dau, BorderLayout.NORTH);
-        p.add(new JScrollPane(bang), BorderLayout.CENTER);
+        p.add(sp, BorderLayout.CENTER);
         return p;
     }
 
     /* ============================================================
-       CAU SQL DUNG CHUNG
-       (an du lieu "hieu nang" nap o file 4: HoTen 'Bệnh nhân %', ChanDoan 'Dữ liệu mẫu hiệu năng')
+       CAU SQL DUNG CHUNG (khong doi)
        ============================================================ */
 
     private static final String SQL_DS_BENH_NHAN =
@@ -1036,17 +1290,31 @@ public class DemoBenhVien extends JFrame {
 
     /* ============================================================ */
 
-    public static void main(String[] args) {
-        try {
-            UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
-        } catch (Exception ignored) { }
+    private static void applyTheme() {
         Enumeration<Object> keys = UIManager.getDefaults().keys();
         while (keys.hasMoreElements()) {
             Object k = keys.nextElement();
             if (UIManager.get(k) instanceof FontUIResource) {
-                UIManager.put(k, new FontUIResource("Segoe UI", Font.PLAIN, 13));
+                UIManager.put(k, new FontUIResource(F_BASE));
             }
         }
+        Border fieldBorder = BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(C_BORDER),
+                BorderFactory.createEmptyBorder(6, 10, 6, 10));
+        UIManager.put("TextField.border", fieldBorder);
+        UIManager.put("PasswordField.border", fieldBorder);
+        UIManager.put("FormattedTextField.border", fieldBorder);
+        UIManager.put("ComboBox.background", Color.WHITE);
+        UIManager.put("Panel.background", Color.WHITE);
+        UIManager.put("Label.foreground", C_TEXT);
+        UIManager.put("ScrollPane.border", BorderFactory.createEmptyBorder());
+    }
+
+    public static void main(String[] args) {
+        try {
+            UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
+        } catch (Exception ignored) { }
+        applyTheme();
         SwingUtilities.invokeLater(() -> new DemoBenhVien().setVisible(true));
     }
 }
