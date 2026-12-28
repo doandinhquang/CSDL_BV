@@ -4,11 +4,22 @@
    YÊU CẦU: đã chạy PG_01_TaoBang.sql. Chạy bằng tài khoản có quyền
    tạo role (ví dụ postgres). Có thể chạy lại nhiều lần.
 
+   PHIÊN BẢN NÀY BỔ SUNG SO VỚI BẢN CŨ:
+   - Mục 1.1: trg_BenhNhan_TinhBHYT đổi thành BEFORE INSERT OR UPDATE
+     (bỏ OF MaTheBHYT) để TyLeBHYT luôn khớp MaTheBHYT dù Admin sửa trực tiếp.
+   - Mục 1.4: 5 trigger nghiệp vụ nâng cao mới (chuẩn bệnh viện):
+       1.4.1 trg_NhapVien_ChanNhayTrangThai (BV061, BV062)
+       1.4.2 trg_PhieuKham_KiemTra          (BV060, BV063, BV064)
+       1.4.3 trg_DonThuoc_KiemTraPhieuKham  (BV041)
+       1.4.4 trg_NhapVien_KiemTraNgay       (BV065, BV066)
+       1.4.5 trg_HoaDon_KiemTraNhapVien     (BV033)
+   - Toàn bộ phần 2, 3, 4, 5 giữ nguyên.
+
    KHÁC BIỆT SO VỚI BẢN SQL SERVER (để giải thích khi bảo vệ):
    - Trigger viết bằng hàm trigger PL/pgSQL, chạy theo từng dòng
      (FOR EACH ROW); trigger BHYT là BEFORE nên gán thẳng NEW.TyLeBHYT.
    - PostgreSQL không có THROW; dùng RAISE EXCEPTION kèm mã lỗi SQLSTATE
-     tự đặt (BV001...). Khi RAISE EXCEPTION, câu lệnh và giao dịch hiện
+     tự đặt (BVxxx). Khi RAISE EXCEPTION, câu lệnh và giao dịch hiện
      tại bị hủy (tương đương ROLLBACK + THROW của SQL Server).
    - PROCEDURE (CALL) không trả được bảng kết quả, nên các thủ tục cần
      trả dữ liệu (đăng nhập, xuất viện, báo cáo) được viết dạng FUNCTION
@@ -22,8 +33,17 @@
 
    Mã lỗi nghiệp vụ (SQLSTATE):
      BV001 giường sai khoa | BV002 giường đang dùng | BV003 kho không đủ
-     BV010-BV012 duyệt xuất viện | BV030-BV032 xuất viện
+     BV010-BV012 duyệt xuất viện | BV030-BV033 xuất viện & lập hóa đơn
      BV040-BV043 kê đơn | BV050-BV053 chỉ định dịch vụ
+     BV060-BV066 ràng buộc nghiệp vụ nâng cao:
+       BV060 MaBN phiếu khám không khớp nhập viện
+       BV061 nhảy trạng thái nhập viện không hợp lệ
+       BV062 sửa đợt đã xuất viện
+       BV063 ngày khám trước ngày nhập viện
+       BV064 ngày khám ở tương lai
+       BV065 ngày nhập viện ở tương lai
+       BV066 ngày xuất viện ở tương lai
+       BV033 lập hóa đơn khi chưa xuất viện
    ===================================================================== */
 
 /* =====================================================================
@@ -32,6 +52,8 @@
 
 -- 1.1 Tự động tính tỷ lệ BHYT theo ký tự đầu của mã thẻ
 --     Quy ước đồ án: '1' -> 100%, '2' -> 80%, còn lại / không có thẻ -> 0%
+--     LƯU Ý PHIÊN BẢN MỚI: đổi sang BEFORE INSERT OR UPDATE (bỏ OF MaTheBHYT)
+--     để TyLeBHYT luôn khớp với MaTheBHYT, kể cả khi Admin sửa TyLeBHYT trực tiếp.
 CREATE OR REPLACE FUNCTION trg_fn_benhnhan_tinhbhyt()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -48,7 +70,7 @@ $$;
 
 DROP TRIGGER IF EXISTS trg_BenhNhan_TinhBHYT ON BENH_NHAN;
 CREATE TRIGGER trg_BenhNhan_TinhBHYT
-    BEFORE INSERT OR UPDATE OF MaTheBHYT ON BENH_NHAN
+    BEFORE INSERT OR UPDATE ON BENH_NHAN
     FOR EACH ROW EXECUTE FUNCTION trg_fn_benhnhan_tinhbhyt();
 
 -- 1.2 Trạng thái giường theo đợt nhập viện
@@ -177,6 +199,153 @@ CREATE TRIGGER trg_DonThuoc_KhoThuoc
     FOR EACH ROW EXECUTE FUNCTION trg_fn_donthuoc_khothuoc();
 
 /* =====================================================================
+   1.4. TRIGGER NGHIỆP VỤ NÂNG CAO (CHUẨN BỆNH VIỆN)
+   Bảo vệ chặt hơn:
+   - Không cho nhảy trạng thái NHAP_VIEN; không sửa đợt đã xuất viện.
+   - PHIEU_KHAM.MaBN phải khớp NHAP_VIEN.MaBN; ngày khám hợp lệ.
+   - Chặn kê đơn sau khi đợt đã xuất viện (kể cả khi Admin INSERT trực tiếp).
+   - Ngày nhập/xuất viện không ở tương lai.
+   - Hóa đơn chỉ được lập khi đợt đã xuất viện.
+   ===================================================================== */
+
+-- 1.4.1 Chặn nhảy trạng thái NHAP_VIEN + không sửa đợt đã xuất viện
+CREATE OR REPLACE FUNCTION trg_fn_nhapvien_chuyentrangthai()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    -- Không cho sửa bất kỳ trường nào của đợt đã xuất viện
+    IF OLD.TrangThai = 'Đã xuất viện' THEN
+        RAISE EXCEPTION 'Đợt nhập viện đã xuất viện, không thể sửa.'
+            USING ERRCODE = 'BV062';
+    END IF;
+
+    -- Đang điều trị -> Đã xuất viện: bỏ qua bước "Chờ xuất viện" -> chặn
+    IF OLD.TrangThai = 'Đang điều trị' AND NEW.TrangThai = 'Đã xuất viện' THEN
+        RAISE EXCEPTION 'Phải chuyển qua "Chờ xuất viện" trước khi xuất viện.'
+            USING ERRCODE = 'BV061';
+    END IF;
+
+    -- Chờ xuất viện -> quay lại Đang điều trị: không hợp lệ
+    IF OLD.TrangThai = 'Chờ xuất viện' AND NEW.TrangThai = 'Đang điều trị' THEN
+        RAISE EXCEPTION 'Không thể quay lại trạng thái "Đang điều trị".'
+            USING ERRCODE = 'BV061';
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_NhapVien_ChanNhayTrangThai ON NHAP_VIEN;
+CREATE TRIGGER trg_NhapVien_ChanNhayTrangThai
+    BEFORE UPDATE ON NHAP_VIEN
+    FOR EACH ROW EXECUTE FUNCTION trg_fn_nhapvien_chuyentrangthai();
+
+-- 1.4.2 Kiểm tra PHIEU_KHAM: MaBN khớp NHAP_VIEN + ngày khám hợp lệ
+CREATE OR REPLACE FUNCTION trg_fn_phieukham_kiemtra()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    -- Ngày khám không ở tương lai
+    IF NEW.NgayKham > now() THEN
+        RAISE EXCEPTION 'Ngày khám không được ở tương lai.'
+            USING ERRCODE = 'BV064';
+    END IF;
+
+    -- Nếu phiếu khám gắn đợt nhập viện: kiểm tra khớp bệnh nhân + thời gian
+    IF NEW.MaNhapVien IS NOT NULL THEN
+        IF NOT EXISTS (SELECT 1 FROM NHAP_VIEN
+                        WHERE MaNhapVien = NEW.MaNhapVien
+                          AND MaBN = NEW.MaBN) THEN
+            RAISE EXCEPTION 'Bệnh nhân trên phiếu khám không khớp với đợt nhập viện.'
+                USING ERRCODE = 'BV060';
+        END IF;
+
+        IF NEW.NgayKham < (SELECT NgayNhapVien FROM NHAP_VIEN
+                            WHERE MaNhapVien = NEW.MaNhapVien) THEN
+            RAISE EXCEPTION 'Ngày khám không được trước ngày nhập viện.'
+                USING ERRCODE = 'BV063';
+        END IF;
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_PhieuKham_KiemTra ON PHIEU_KHAM;
+CREATE TRIGGER trg_PhieuKham_KiemTra
+    BEFORE INSERT OR UPDATE ON PHIEU_KHAM
+    FOR EACH ROW EXECUTE FUNCTION trg_fn_phieukham_kiemtra();
+
+-- 1.4.3 Chặn kê đơn sau khi đợt đã xuất viện (kể cả Admin INSERT trực tiếp)
+--       Lưu ý: phiếu khám có MaNhapVien = NULL (khám ngoại trú) -> không bị chặn
+CREATE OR REPLACE FUNCTION trg_fn_donthuoc_kiemtra_phieukham()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM PHIEU_KHAM pk
+                 JOIN NHAP_VIEN nv ON nv.MaNhapVien = pk.MaNhapVien
+                WHERE pk.MaPK = NEW.MaPK
+                  AND nv.TrangThai = 'Đã xuất viện') THEN
+        RAISE EXCEPTION 'Đợt nhập viện đã kết thúc, không thể kê thêm thuốc.'
+            USING ERRCODE = 'BV041';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_DonThuoc_KiemTraPhieuKham ON DON_THUOC;
+CREATE TRIGGER trg_DonThuoc_KiemTraPhieuKham
+    BEFORE INSERT OR UPDATE ON DON_THUOC
+    FOR EACH ROW EXECUTE FUNCTION trg_fn_donthuoc_kiemtra_phieukham();
+
+-- 1.4.4 Ngày nhập viện / xuất viện không ở tương lai
+CREATE OR REPLACE FUNCTION trg_fn_nhapvien_kiemtra_ngay()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF NEW.NgayNhapVien > now() THEN
+        RAISE EXCEPTION 'Ngày nhập viện không được ở tương lai.'
+            USING ERRCODE = 'BV065';
+    END IF;
+    IF NEW.NgayXuatVien IS NOT NULL AND NEW.NgayXuatVien > now() THEN
+        RAISE EXCEPTION 'Ngày xuất viện không được ở tương lai.'
+            USING ERRCODE = 'BV066';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_NhapVien_KiemTraNgay ON NHAP_VIEN;
+CREATE TRIGGER trg_NhapVien_KiemTraNgay
+    BEFORE INSERT OR UPDATE ON NHAP_VIEN
+    FOR EACH ROW EXECUTE FUNCTION trg_fn_nhapvien_kiemtra_ngay();
+
+-- 1.4.5 HOA_DON chỉ được lập khi đợt đã xuất viện
+CREATE OR REPLACE FUNCTION trg_fn_hoadon_kiemtra_nhapvien()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM NHAP_VIEN
+                    WHERE MaNhapVien = NEW.MaNhapVien
+                      AND TrangThai = 'Đã xuất viện') THEN
+        RAISE EXCEPTION 'Chỉ được lập hóa đơn khi đợt nhập viện đã xuất viện.'
+            USING ERRCODE = 'BV033';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_HoaDon_KiemTraNhapVien ON HOA_DON;
+CREATE TRIGGER trg_HoaDon_KiemTraNhapVien
+    BEFORE INSERT ON HOA_DON
+    FOR EACH ROW EXECUTE FUNCTION trg_fn_hoadon_kiemtra_nhapvien();
+
+/* =====================================================================
    2. VIEW VÀ FUNCTION
    ===================================================================== */
 
@@ -195,7 +364,6 @@ SELECT nv.MaNhapVien, bn.MaBN, bn.HoTen, bn.NgaySinh, bn.GioiTinh,
   JOIN PHONG     p  ON p.MaPhong  = g.MaPhong;
 
 -- 2.2 Hàm lọc: bác sĩ chỉ lấy bệnh nhân của khoa mình
---     (ứng dụng truyền MaKhoa của bác sĩ đang đăng nhập)
 CREATE OR REPLACE FUNCTION fn_BenhNhanTheoKhoa(p_MaKhoa INT)
 RETURNS SETOF vw_DanhSachBenhNhanTheoKhoa
 LANGUAGE sql
@@ -205,7 +373,6 @@ AS $$
 $$;
 
 -- 2.3 Tính tiền giường = số ngày nằm (tối thiểu 1) x đơn giá giường/ngày.
---     Chưa xuất viện thì tính đến thời điểm hiện tại.
 CREATE OR REPLACE FUNCTION fn_TinhTienGiuong(p_MaNhapVien INT)
 RETURNS NUMERIC
 LANGUAGE sql
@@ -231,8 +398,7 @@ SELECT k.MaKhoa, k.TenKhoa, COUNT(nv.MaNhapVien) AS SoBenhNhanDangDieuTri
    3. THỦ TỤC / HÀM NGHIỆP VỤ
    ===================================================================== */
 
--- 3.1 Đăng nhập: ứng dụng gửi tên đăng nhập + chuỗi băm mật khẩu (băm ở Java).
---     Không có dòng trả về = đăng nhập thất bại.
+-- 3.1 Đăng nhập
 CREATE OR REPLACE FUNCTION sp_DangNhap(p_TenDangNhap VARCHAR, p_MatKhauHash VARCHAR)
 RETURNS TABLE (MaTK INT, VaiTro VARCHAR, MaBS INT, HoTen VARCHAR, MaKhoa INT, ChucVu VARCHAR)
 LANGUAGE sql
@@ -248,8 +414,7 @@ AS $$
        AND tk.HoatDong;
 $$;
 
--- 3.2 Kê đơn thuốc: tự lấy đơn giá hiện hành của THUOC làm bản chụp giá.
---     Việc trừ kho do trigger trg_DonThuoc_KhoThuoc đảm nhiệm.
+-- 3.2 Kê đơn thuốc
 CREATE OR REPLACE PROCEDURE sp_KeDonThuoc(
     p_MaPK INT, p_MaThuoc INT, p_SoLuong INT, p_LieuDung VARCHAR DEFAULT NULL)
 LANGUAGE plpgsql
@@ -279,7 +444,7 @@ BEGIN
 END;
 $$;
 
--- 3.3 Chỉ định dịch vụ cận lâm sàng (cũng chụp giá hiện hành)
+-- 3.3 Chỉ định dịch vụ cận lâm sàng
 CREATE OR REPLACE PROCEDURE sp_ChiDinhDichVu(
     p_MaPK INT, p_MaDV INT, p_SoLuong INT DEFAULT 1)
 LANGUAGE plpgsql
@@ -323,7 +488,7 @@ BEGIN
       INTO v_trangthai, v_makhoa
       FROM NHAP_VIEN
      WHERE MaNhapVien = p_MaNhapVien
-       FOR UPDATE;                                   -- khóa dòng, tránh duyệt đồng thời
+       FOR UPDATE;
 
     IF NOT FOUND THEN
         RAISE EXCEPTION 'Không tìm thấy đợt nhập viện.' USING ERRCODE = 'BV010';
@@ -345,9 +510,6 @@ END;
 $$;
 
 -- 3.5 Admin chốt xuất viện + lập hóa đơn (một khối nguyên tử, ACID)
---     Việc trả giường về 'Trống' do trigger trg_NhapVien_TrangThaiGiuong lo.
---     Quy ước: BHYT chi trả = Tổng tiền x TyLeBHYT của bệnh nhân.
---     Dùng: SELECT * FROM sp_XuatVien(<MaNhapVien>);
 CREATE OR REPLACE FUNCTION sp_XuatVien(p_MaNhapVien INT)
 RETURNS SETOF HOA_DON
 LANGUAGE plpgsql
@@ -473,8 +635,6 @@ $$;
 
 /* =====================================================================
    5. BẢO MẬT VÀ PHÂN QUYỀN
-   Role (nhóm quyền) -> Login (tài khoản đăng nhập thuộc role).
-   ĐỔI MẬT KHẨU mẫu trước khi dùng thật.
    ===================================================================== */
 
 DO $$
@@ -500,7 +660,7 @@ BEGIN
 END;
 $$;
 
--- 5.1 Thu hồi quyền mặc định của PUBLIC (PostgreSQL mặc định cho mọi người EXECUTE hàm)
+-- 5.1 Thu hồi quyền mặc định của PUBLIC
 REVOKE ALL ON ALL TABLES    IN SCHEMA public FROM PUBLIC;
 REVOKE ALL ON ALL ROUTINES  IN SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO role_admin, role_bacsi, role_dangnhap;
@@ -514,27 +674,21 @@ GRANT EXECUTE ON ALL ROUTINES IN SCHEMA public TO role_admin;
 GRANT EXECUTE ON FUNCTION sp_DangNhap(VARCHAR, VARCHAR) TO role_dangnhap;
 
 -- 5.4 role_bacsi (dùng chung cho Trưởng khoa và Bác sĩ điều trị)
---     Quyền riêng của Trưởng khoa được kiểm soát trong sp_DuyetXuatVien.
 GRANT SELECT ON KHOA, PHONG, GIUONG, BAC_SI, BENH_NHAN, NHAP_VIEN,
                 THUOC, DICH_VU, DON_THUOC, CHI_TIET_DICH_VU TO role_bacsi;
-GRANT SELECT, INSERT, UPDATE ON PHIEU_KHAM TO role_bacsi;       -- UPDATE để ghi chẩn đoán
+GRANT SELECT, INSERT, UPDATE ON PHIEU_KHAM TO role_bacsi;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO role_bacsi;
 
--- Thêm thuốc / dịch vụ đi qua thủ tục (đơn giá luôn lấy đúng giá hiện hành,
--- bác sĩ không thể tự nhập DonGia). Thủ tục và trigger chạy SECURITY DEFINER
--- nên không cần cấp INSERT/UPDATE trực tiếp trên DON_THUOC, THUOC, NHAP_VIEN.
-GRANT EXECUTE ON PROCEDURE sp_KeDonThuoc(INT, INT, INT, VARCHAR)     TO role_bacsi;
-GRANT EXECUTE ON PROCEDURE sp_ChiDinhDichVu(INT, INT, INT)           TO role_bacsi;
-GRANT EXECUTE ON PROCEDURE sp_DuyetXuatVien(INT, INT)                TO role_bacsi;
-GRANT EXECUTE ON FUNCTION  sp_BaoCaoDoanhThuTheoKhoa(DATE, DATE, INT)   TO role_bacsi;
+GRANT EXECUTE ON PROCEDURE sp_KeDonThuoc(INT, INT, INT, VARCHAR)       TO role_bacsi;
+GRANT EXECUTE ON PROCEDURE sp_ChiDinhDichVu(INT, INT, INT)             TO role_bacsi;
+GRANT EXECUTE ON PROCEDURE sp_DuyetXuatVien(INT, INT)                  TO role_bacsi;
+GRANT EXECUTE ON FUNCTION  sp_BaoCaoDoanhThuTheoKhoa(DATE, DATE, INT)  TO role_bacsi;
 GRANT EXECUTE ON FUNCTION  sp_BaoCaoDoanhThuTheoDichVu(DATE, DATE, INT) TO role_bacsi;
-GRANT EXECUTE ON FUNCTION  fn_BenhNhanTheoKhoa(INT)                  TO role_bacsi;
+GRANT EXECUTE ON FUNCTION  fn_BenhNhanTheoKhoa(INT)                    TO role_bacsi;
 GRANT SELECT  ON vw_DanhSachBenhNhanTheoKhoa, vw_BenhNhanDangDieuTriTheoKhoa TO role_bacsi;
 
--- Cấm tường minh: không có quyền trên tài khoản và hóa đơn
--- (PostgreSQL không có DENY; không cấp quyền hoặc REVOKE là bị từ chối)
+-- Cấm tường minh
 REVOKE ALL ON TAI_KHOAN, HOA_DON, CHI_TIET_HOA_DON FROM role_bacsi;
--- Bác sĩ không được xóa dữ liệu nghiệp vụ (không cấp DELETE)
 REVOKE DELETE ON BENH_NHAN, NHAP_VIEN, PHIEU_KHAM, DON_THUOC, CHI_TIET_DICH_VU FROM role_bacsi;
 
 SELECT 'Hoàn tất: trigger, function, view, procedure, báo cáo, phân quyền.' AS ketqua;
