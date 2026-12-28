@@ -1,4 +1,4 @@
-/* =====================================================================
+/* ====================================================================
    ĐỒ ÁN CSDL - QUẢN LÝ BỆNH VIỆN - PHIÊN BẢN POSTGRESQL
    Script 4/4: NẠP DỮ LIỆU LỚN + SO SÁNH INDEX BẰNG EXPLAIN ANALYZE
    Chạy SAU khi đã có dữ liệu mẫu (PG_03_DuLieuMau_Test.sql).
