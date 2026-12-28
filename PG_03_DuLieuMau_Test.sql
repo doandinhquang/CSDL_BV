@@ -52,8 +52,8 @@ INSERT INTO DICH_VU (TenDV, DonGia) VALUES
 
 -- TyLeBHYT không nhập tay: trigger tự tính từ ký tự đầu của mã thẻ
 INSERT INTO BENH_NHAN (HoTen, NgaySinh, GioiTinh, DiaChi, SoDienThoai, MaTheBHYT) VALUES
- ('Nguyễn Văn An',  '1985-03-12', 'Nam', 'Hà Nội',    '0912000001', '1000000000001'),
- ('Trần Thị Bình',  '1990-07-25', 'Nữ',  'Hà Nội',    '0912000002', '2000000000002'),
+ ('Nguyễn Văn An',  '1985-03-12', 'Nam', 'Hà Nội',    '0912000001', '100000000000001'),
+ ('Trần Thị Bình',  '1990-07-25', 'Nữ',  'Hà Nội',    '0912000002', '200000000000002'),
  ('Lê Hoàng Cường', '2001-11-02', 'Nam', 'Hải Phòng', '0912000003', NULL);
 
 /* =====================================================================
