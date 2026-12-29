@@ -902,6 +902,17 @@ public class DemoBenhVien extends JFrame {
             thuoc.themNut("+ Thêm thuốc", NutBam.Loai.CHINH, () -> thucHien(this::formThemThuoc));
             thuoc.themNut("Nhập kho", () -> thucHien(() -> formNhapKho(thuoc)));
             themMuc("Thuốc & kho", "thuoc", thuoc, thuoc::napLai);
+            TrangDanhSach giuong = new TrangDanhSach("Giường bệnh",
+                    "SELECT g.MaGiuong, g.TenGiuong, p.TenPhong, k.TenKhoa, "
+                    + "g.DonGiaNgay, g.TrangThai "
+                    + "FROM GIUONG g "
+                    + "JOIN PHONG p ON p.MaPhong = g.MaPhong "
+                    + "JOIN KHOA k ON k.MaKhoa = p.MaKhoa "
+                    + "ORDER BY g.MaGiuong");
+            giuong.themNut("+ Thêm giường", NutBam.Loai.CHINH, () -> thucHien(() -> formThemGiuong(giuong)));
+            giuong.themNut("Sửa", () -> thucHien(() -> formSuaGiuong(giuong)));
+            giuong.themNut("Xóa", NutBam.Loai.NGUY_HIEM, () -> thucHien(() -> xoaGiuong(giuong)));
+            themMuc("Giường", "giuong", giuong, giuong::napLai);
 
             themMuc("Danh mục", "dm", manHinhDanhMuc(), cacNap.get("dm"));
             themMuc("Báo cáo", "bc", manHinhBaoCao(null), null);
@@ -1012,6 +1023,50 @@ public class DemoBenhVien extends JFrame {
                 return "Trigger: giường đang có người sử dụng";
             case "BV003":
                 return "Trigger: kho thuốc không đủ số lượng";
+            case "BV010":
+                return "Không tìm thấy đợt nhập viện";
+            case "BV011":
+                return "Chỉ Trưởng khoa đúng khoa mới được duyệt xuất viện";
+            case "BV012":
+                return "Đợt nhập viện không ở trạng thái 'Đang điều trị'";
+            case "BV030":
+                return "Không tìm thấy đợt nhập viện";
+            case "BV031":
+                return "Bệnh nhân đã xuất viện, hóa đơn đã lập";
+            case "BV032":
+                return "Đợt nhập viện chưa được Trưởng khoa duyệt xuất viện";
+            case "BV033":
+                return "Chỉ lập hóa đơn khi đợt đã xuất viện";
+            case "BV040":
+                return "Không tìm thấy phiếu khám";
+            case "BV041":
+                return "Đợt đã kết thúc, không thể kê thêm thuốc/dịch vụ";
+            case "BV042":
+                return "Không tìm thấy thuốc";
+            case "BV043":
+                return "Số lượng phải lớn hơn 0";
+            case "BV050":
+                return "Không tìm thấy phiếu khám";
+            case "BV051":
+                return "Đợt đã kết thúc, không thể chỉ định dịch vụ";
+            case "BV052":
+                return "Không tìm thấy dịch vụ";
+            case "BV053":
+                return "Số lượng phải lớn hơn 0";
+            case "BV060":
+                return "Bệnh nhân trên phiếu khám không khớp đợt nhập viện";
+            case "BV061":
+                return "Nhảy trạng thái nhập viện không hợp lệ";
+            case "BV062":
+                return "Đợt đã xuất viện, không thể sửa";
+            case "BV063":
+                return "Ngày khám trước ngày nhập viện";
+            case "BV064":
+                return "Ngày khám không được ở tương lai";
+            case "BV065":
+                return "Ngày nhập viện không được ở tương lai";
+            case "BV066":
+                return "Ngày xuất viện không được ở tương lai";
             case "23505":
                 return "Vi phạm UNIQUE / khóa chính (trùng dữ liệu)";
             case "23503":
@@ -1027,10 +1082,7 @@ public class DemoBenhVien extends JFrame {
             case "28P01":
                 return "Sai mật khẩu kết nối";
             default:
-                if (s.startsWith("BV")) {
-                    return "Quy tắc nghiệp vụ (thủ tục) từ chối";
-                }
-                return "Lỗi CSDL";
+                return s.startsWith("BV") ? "Quy tắc nghiệp vụ (thủ tục) từ chối" : "Lỗi CSDL";
         }
     }
 
@@ -1540,11 +1592,26 @@ public class DemoBenhVien extends JFrame {
             bhyt.setText(chuoi(tr.giaTri("MaTheBHYT")));
         }
         boolean ok = hoi(sua ? "Sửa bệnh nhân" : "Thêm bệnh nhân",
-                new String[]{"Họ tên:", "Ngày sinh (yyyy-MM-dd):", "Giới tính:", "Địa chỉ:", "Số điện thoại:",
-                    "Mã thẻ BHYT (1xxx=100%, 2xxx=80%):"},
+                new String[]{"Họ tên:", "Ngày sinh (yyyy-MM-dd):", "Giới tính:", "Địa chỉ:",
+                    "Số điện thoại (10 số, đầu 0):",
+                    "Mã thẻ BHYT (15 số, đầu 1=100%, 2=80%):"},
                 new JComponent[]{hoTenF, ngaySinh, gt, diaChi, sdt, bhyt});
         if (!ok) {
             return null;
+        }
+
+// Validate trước khi gửi xuống CSDL
+        String hoTenVal = rong(hoTenF);
+        if (hoTenVal == null) {
+            throw new IllegalArgumentException("Hãy nhập họ tên bệnh nhân.");
+        }
+        String sdtVal = rong(sdt);
+        if (sdtVal != null && !sdtVal.matches("^0[0-9]{9}$")) {
+            throw new IllegalArgumentException("Số điện thoại phải gồm 10 chữ số, bắt đầu bằng 0.");
+        }
+        String bhytVal = rong(bhyt);
+        if (bhytVal != null && !bhytVal.matches("^[1-9][0-9]{14}$")) {
+            throw new IllegalArgumentException("Mã thẻ BHYT phải gồm 15 chữ số, bắt đầu từ 1 đến 9.");
         }
 
         String sql = sua
@@ -1596,7 +1663,30 @@ public class DemoBenhVien extends JFrame {
         JComboBox<Item> giuong = new JComboBox<>();
         napCombo(bn, SQL_BENH_NHAN, false);
         napCombo(khoa, SQL_KHOA, false);
-        napCombo(giuong, SQL_GIUONG, false);
+
+// Lọc giường trống của khoa đang chọn (tránh vi phạm BV001/BV002)
+        Runnable locGiuong = () -> {
+            Item chon = (Item) khoa.getSelectedItem();
+            giuong.removeAllItems();
+            if (chon == null) {
+                return;
+            }
+            String sql = "SELECT g.MaGiuong, g.MaGiuong || ' - ' || p.TenPhong || ' / ' || g.TenGiuong "
+                    + "FROM GIUONG g JOIN PHONG p ON p.MaPhong = g.MaPhong "
+                    + "WHERE p.MaKhoa = ? AND g.TrangThai = 'Trống' ORDER BY g.MaGiuong";
+            try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setInt(1, chon.id);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        giuong.addItem(new Item(rs.getInt(1), rs.getString(2)));
+                    }
+                }
+            } catch (SQLException ignored) {
+            }
+        };
+        khoa.addActionListener(e -> locGiuong.run());
+        locGiuong.run();
+
         if (!hoi("Nhập viện mới", new String[]{"Bệnh nhân:", "Khoa điều trị:", "Giường:"},
                 new JComponent[]{bn, khoa, giuong})) {
             return null;
@@ -1697,13 +1787,30 @@ public class DemoBenhVien extends JFrame {
         }
         try (PreparedStatement ps = conn.prepareStatement(
                 "INSERT INTO THUOC (TenThuoc, DonViTinh, DonGia, SoLuongTon) VALUES (?,?,?,?)")) {
-            ps.setString(1, rong(ten));
-            ps.setString(2, rong(dvt));
-            ps.setInt(3, so(gia, "Đơn giá"));
-            ps.setInt(4, so(ton, "Số lượng tồn"));
+            String tenVal = rong(ten);
+            String dvtVal = rong(dvt);
+            if (tenVal == null) {
+                throw new IllegalArgumentException("Hãy nhập tên thuốc.");
+            }
+            if (dvtVal == null) {
+                throw new IllegalArgumentException("Hãy nhập đơn vị tính.");
+            }
+            int giaVal = so(gia, "Đơn giá");
+            int tonVal = so(ton, "Số lượng tồn");
+            if (giaVal <= 0) {
+                throw new IllegalArgumentException("Đơn giá phải lớn hơn 0.");
+            }
+            if (tonVal < 0) {
+                throw new IllegalArgumentException("Tồn kho phải lớn hơn hoặc bằng 0.");
+            }
+
+            ps.setString(1, tenVal);
+            ps.setString(2, dvtVal);
+            ps.setInt(3, giaVal);
+            ps.setInt(4, tonVal);
             ps.executeUpdate();
+            return "Đã thêm thuốc mới.";
         }
-        return "Đã thêm thuốc mới.";
     }
 
     private String formNhapKho(TrangDanhSach tr) throws SQLException {
@@ -1720,6 +1827,104 @@ public class DemoBenhVien extends JFrame {
             ps.executeUpdate();
         }
         return "Đã cập nhật tồn kho.";
+    }
+
+    private String formThemGiuong(TrangDanhSach tr) throws SQLException {
+        JComboBox<Item> phong = new JComboBox<>();
+        napCombo(phong,
+                "SELECT p.MaPhong, p.MaPhong || ' - ' || k.TenKhoa || ' / ' || p.TenPhong "
+                + "FROM PHONG p JOIN KHOA k ON k.MaKhoa = p.MaKhoa ORDER BY p.MaPhong",
+                false);
+        if (phong.getItemCount() == 0) {
+            throw new IllegalArgumentException("Chưa có phòng nào. Hãy tạo phòng trước.");
+        }
+
+        JTextField ten = new JTextField("G01");
+        JTextField gia = new JTextField("300000");
+
+        if (!hoi("Thêm giường mới",
+                new String[]{"Phòng:", "Tên giường:", "Đơn giá/ngày (VNĐ):"},
+                new JComponent[]{phong, ten, gia})) {
+            return null;
+        }
+
+        String tenVal = rong(ten);
+        if (tenVal == null) {
+            throw new IllegalArgumentException("Hãy nhập tên giường.");
+        }
+        int giaVal = so(gia, "Đơn giá");
+        if (giaVal <= 0) {
+            throw new IllegalArgumentException("Đơn giá phải lớn hơn 0.");
+        }
+
+        try (PreparedStatement ps = conn.prepareStatement(
+                "INSERT INTO GIUONG (MaPhong, TenGiuong, DonGiaNgay) VALUES (?,?,?) RETURNING MaGiuong")) {
+            ps.setInt(1, id(phong, "phòng"));
+            ps.setString(2, tenVal);
+            ps.setInt(3, giaVal);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return "Đã thêm giường '" + tenVal + "', mã = " + rs.getInt(1)
+                        + ", trạng thái mặc định 'Trống'.";
+            }
+        }
+    }
+
+    private String formSuaGiuong(TrangDanhSach tr) throws SQLException {
+        int ma = soNguyen(tr.giaTri("MaGiuong"));
+        String ten = chuoi(tr.giaTri("TenGiuong"));
+        String gia = chuoi(tr.giaTri("DonGiaNgay"));
+
+        JTextField tenF = new JTextField(ten, 20);
+        JTextField giaF = new JTextField(gia, 10);
+
+        if (!hoi("Sửa giường #" + ma,
+                new String[]{"Tên giường:", "Đơn giá/ngày (VNĐ):"},
+                new JComponent[]{tenF, giaF})) {
+            return null;
+        }
+
+        String tenVal = rong(tenF);
+        if (tenVal == null) {
+            throw new IllegalArgumentException("Hãy nhập tên giường.");
+        }
+        int giaVal = so(giaF, "Đơn giá");
+        if (giaVal <= 0) {
+            throw new IllegalArgumentException("Đơn giá phải lớn hơn 0.");
+        }
+
+        try (PreparedStatement ps = conn.prepareStatement(
+                "UPDATE GIUONG SET TenGiuong=?, DonGiaNgay=? WHERE MaGiuong=?")) {
+            ps.setString(1, tenVal);
+            ps.setInt(2, giaVal);
+            ps.setInt(3, ma);
+            ps.executeUpdate();
+        }
+        return "Đã cập nhật giường #" + ma + ".";
+    }
+
+    private String xoaGiuong(TrangDanhSach tr) throws SQLException {
+        int ma = soNguyen(tr.giaTri("MaGiuong"));
+        String ten = chuoi(tr.giaTri("TenGiuong"));
+        String trangThai = chuoi(tr.giaTri("TrangThai"));
+
+        if ("Đang sử dụng".equals(trangThai)) {
+            throw new IllegalArgumentException(
+                    "Không thể xóa giường đang sử dụng. Hãy chuyển bệnh nhân trước.");
+        }
+
+        int xn = JOptionPane.showConfirmDialog(this,
+                "Xóa giường " + ten + " (mã " + ma + ")?",
+                "Xác nhận xóa", JOptionPane.YES_NO_OPTION);
+        if (xn != JOptionPane.YES_OPTION) {
+            return null;
+        }
+
+        try (PreparedStatement ps = conn.prepareStatement("DELETE FROM GIUONG WHERE MaGiuong=?")) {
+            ps.setInt(1, ma);
+            ps.executeUpdate();
+        }
+        return "Đã xóa giường " + ten + ".";
     }
 
     private JComponent manHinhDanhMuc() {
@@ -1805,7 +2010,32 @@ public class DemoBenhVien extends JFrame {
         JComboBox<Item> nv = new JComboBox<>();
         JTextField chanDoan = new JTextField(20);
         napCombo(bn, SQL_BENH_NHAN, false);
-        napCombo(nv, SQL_NHAP_VIEN, true);
+
+// Lọc đợt nhập viện theo bệnh nhân đang chọn (tránh vi phạm BV060)
+        Runnable locNv = () -> {
+            Item chon = (Item) bn.getSelectedItem();
+            nv.removeAllItems();
+            nv.addItem(new Item(0, "(Không - khám ngoại trú)"));
+            if (chon == null) {
+                return;
+            }
+            String sql = "SELECT nv.MaNhapVien, 'NV' || nv.MaNhapVien || ' - khoa ' || k.TenKhoa "
+                    + "|| ' [' || nv.TrangThai || ']' "
+                    + "FROM NHAP_VIEN nv JOIN KHOA k ON k.MaKhoa = nv.MaKhoa "
+                    + "WHERE nv.MaBN = ? ORDER BY nv.MaNhapVien DESC";
+            try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setInt(1, chon.id);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        nv.addItem(new Item(rs.getInt(1), rs.getString(2)));
+                    }
+                }
+            } catch (SQLException ignored) {
+            }
+        };
+        bn.addActionListener(e -> locNv.run());
+        locNv.run();
+
         if (!hoi("Tạo phiếu khám", new String[]{"Bệnh nhân:", "Đợt nhập viện:", "Chẩn đoán:"},
                 new JComponent[]{bn, nv, chanDoan})) {
             return null;
