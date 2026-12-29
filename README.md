@@ -66,32 +66,24 @@ Chốt xuất viện → Admin chốt → trả giường, lập hóa đơn tự
 ---
 
 ## 🏗 Kiến trúc
-┌───────────────────────────────────────────────┐
-│ MÁY NGƯỜI DÙNG (offline) │
-│ │
-│ ┌─────────────────────────────────────────┐ │
-│ │ Ứng dụng Java Swing (desktop) │ │
-│ │ • Frontend: JFrame, JTable, form… │ │
-│ │ • Backend app: JDBC, SHA-256, │ │
-│ │ bắt SQLSTATE, đăng nhập 2 bước │ │
-│ └──────────────────┬──────────────────────┘ │
-│ │ JDBC (TCP 5432) │
-└─────────────────────┼─────────────────────────┘
+MÁY NGƯỜI DÙNG (offline)
+Ứng dụng Java Swing (desktop)
+Frontend: JFrame, JTable, form… 
+Backend app: JDBC, SHA-256,
+bắt SQLSTATE, đăng nhập 2 bước
+ JDBC (TCP 5432)
+
 ▼
 ┌───────────────────────────────────────────────┐
-│ POSTGRESQL 14+ (server CSDL) │
-│ │
-│ • 14 bảng · 16 FK · 4 partial unique index │
-│ • 9 trigger · 2 view · 2 fn · 3 SP · 4 fn │
-│ • 3 role · 3 login │
-│ • 9 index hiệu năng │
-└───────────────────────────────────────────────┘
-
+POSTGRESQL 14+ (server CSDL) │
+• 14 bảng · 16 FK · 4 partial unique index │
+• 9 trigger · 2 view · 2 fn · 3 SP · 4 fn │
+• 3 role · 3 login │
+• 9 index hiệu năng │
 
 ---
 
 ## 🗄 Thiết kế cơ sở dữ liệu
-
 ### 14 bảng chia 4 nhóm chức năng
 
 | Nhóm | Bảng |
