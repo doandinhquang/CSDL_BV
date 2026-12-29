@@ -138,8 +138,110 @@ UX_NHAP_VIEN_BenhNhan_DangDieuTri -- 1 bệnh nhân / 1 đợt chưa xuất vi�
 
 ### 4 partial unique index (điểm sáng thiết kế)
 
-```sql
 UX_BAC_SI_TruongKhoa             -- 1 trưởng khoa / khoa
 UX_TAI_KHOAN_MaBS                -- 1 tài khoản / bác sĩ
 UX_NHAP_VIEN_Giuong_DangDung     -- 1 giường / 1 đợt chưa xuất viện
 UX_NHAP_VIEN_BenhNhan_DangDieuTri -- 1 bệnh nhân / 1 đợt chưa xuất viện
+
+
+
+🚀 Cài đặt & chạy
+Yêu cầu
+PostgreSQL 14 trở lên (cài sẵn pgAdmin 4 hoặc psql)
+
+JDK 17+
+
+Apache NetBeans 21 / IntelliJ IDEA (tùy chọn)
+
+Driver JDBC PostgreSQL (org.postgresql:postgresql)
+
+Bước 1 — Tạo database
+
+Mở pgAdmin → chuột phải Databases → Create → Database:
+
+Name: quanlybenhvien
+
+Encoding: UTF8
+
+Hoặc bằng psql:
+
+sql
+CREATE DATABASE quanlybenhvien ENCODING 'UTF8' TEMPLATE template0;
+Bước 2 — Chạy 4 script SQL theo đúng thứ tự
+Mở Query Tool trên database quanlybenhvien, chạy lần lượt:
+
+Thứ tự	File	Nội dung
+1	sql/PG_01_TaoBang.sql	Tạo 14 bảng + ràng buộc
+2	sql/PG_02_LapTrinh.sql	Trigger, view, procedure, function, phân quyền
+3	sql/PG_03_DuLieuMau_Test.sql	Phần A: dữ liệu mẫu; T1–T7: kịch bản kiểm thử
+4	sql/PG_04_TangDuLieu_Index.sql	Nạp 50k/100k/50k bản ghi + đo EXPLAIN
+⚠️ PG_02 phải chạy bằng user postgres (superuser) vì cần tạo role.
+⚠️ PG_03 Phần A chỉ chạy một lần để tránh trùng dữ liệu.
+⚠️ PG_04 có thể bỏ qua nếu chỉ muốn chạy ứng dụng — không bắt buộc.
+
+Bước 3 — Mở project Java
+bash
+# Clone repo
+git clone https://github.com/<username>/quanlybenhvien.git
+cd quanlybenhvien
+
+# Mở bằng NetBeans: File → Open Project → chọn thư mục
+# Hoặc chạy trực tiếp nếu đã có JAR
+java -cp "dist/DemoBenhVien.jar:lib/postgresql-*.jar" com.mycompany.demobenhvien.DemoBenhVien
+Bước 4 — Đăng nhập
+Tài khoản mẫu (mật khẩu 123456 cho cả 3):
+
+Tên đăng nhập	Vai trò	Ghi chú
+admin	Admin	Quản trị toàn viện
+bs_quan	Bác sĩ (Trưởng khoa)	Trưởng khoa Nội
+bs_ha	Bác sĩ Điều trị	Bác sĩ khoa Nội
+Nếu database không còn ở localhost:5432, mở Cài đặt kết nối trên màn hình đăng nhập để đổi host/port/database.
+
+🧪 Kiểm thử
+7 kịch bản kiểm thử chính (PG_03)
+Kịch bản	Mô tả	Kỳ vọng
+T1	Trigger BHYT	An=100, Bình=80, Cường=0
+T2	Nhập viện + chặn giường trùng/sai khoa	BV001, BV002
+T3	Kê đơn + chỉ định DV + vượt kho	BV003; tồn Paracetamol 490, Amoxicillin 180
+T4	Duyệt xuất viện (chặn sai người)	BV011, BV032
+T5	sp_XuatVien — hóa đơn đầy đủ	Tổng 1.340.000; BHYT 1.072.000; BN 268.000
+T6	View, function, báo cáo, đăng nhập	Kết quả khớp
+T7	Phân quyền login_bacsi	42501 khi đọc HOA_DON / xóa / gọi sp_XuatVien
+Đo hiệu năng (PG_04)
+Nạp 50.000 bệnh nhân, 100.000 phiếu khám, 50.000 dòng đơn thuốc
+
+Chạy 3 truy vấn Q1/Q2/Q3 bằng EXPLAIN (ANALYZE, BUFFERS) trước và sau khi tạo 9 index
+
+So sánh Seq Scan → Index Scan, Buffers, Execution Time
+
+📁 Cấu trúc thư mục
+text
+quanlybenhvien/
+├── README.md
+├── sql/
+│   ├── PG_01_TaoBang.sql
+│   ├── PG_02_LapTrinh.sql
+│   ├── PG_03_DuLieuMau_Test.sql
+│   └── PG_04_TangDuLieu_Index.sql
+├── src/
+│   └── main/
+│       └── java/
+│           └── com/mycompany/demobenhvien/
+│               └── DemoBenhVien.java
+├── docs/
+│   ├── Bao_cao_do_an.docx
+│   ├── Tai_lieu_on_tap_thuyet_trinh.docx
+│   └── slides/
+└── lib/
+    └── postgresql-42.x.x.jar
+🔑 Mã lỗi SQLSTATE của hệ thống
+Mã	Ý nghĩa
+BV001	Giường không thuộc khoa điều trị
+BV002	Giường đang có người sử dụng
+BV003	Kho thuốc không đủ số lượng
+BV010–BV012	Lỗi duyệt xuất viện
+BV030–BV033	Lỗi chốt xuất viện / lập hóa đơn
+BV040–BV043	Lỗi kê đơn thuốc
+BV050–BV053	Lỗi chỉ định dịch vụ
+BV060–BV066	Ràng buộc nghiệp vụ nâng cao (trạng thái, liên bảng, thời gian)
+Ứng dụng Java bắt các mã này và hiển thị thông báo tiếng Việt thân thiện.
